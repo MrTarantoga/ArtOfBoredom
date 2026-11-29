@@ -57,8 +57,8 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(state["lives"], 1)
 
         body = self.requests[0]
-        self.assertEqual(body["model"], "qwen3:0.6b")
-        self.assertIs(body["think"], False)
+        self.assertEqual(body["model"], "phi4-mini:3.8b-q4_K_M")
+        self.assertNotIn("think", body)  # only Qwen 3 models get think=false
         self.assertEqual(body["messages"][0]["role"], "system")
         self.assertIn("life", body["messages"][1]["content"])
         self.assertEqual({t["function"]["name"] for t in body["tools"]},

@@ -32,7 +32,7 @@ SCRIPT = [
 ]
 
 
-def serve(model: str = "qwen3:0.6b") -> tuple[http.server.HTTPServer, list[dict]]:
+def serve(model: str = "phi4-mini:3.8b-q4_K_M") -> tuple[http.server.HTTPServer, list[dict]]:
     """Start the fake server on a free port in a thread. Returns server and request log."""
     requests: list[dict] = []
 

@@ -3,26 +3,25 @@
 Let’s jump down into the rabbit hole and see what we can pull out from the depths :)
 ## Waking Bob up
 
-Bob runs exclusively on a small local model via [Ollama](https://ollama.com). No cloud API and no API key are involved, and the runner only needs Python 3.10+ and its standard library.
-
-Install [Ollama](https://ollama.com/download), then:
+Bob runs exclusively on a small local model via [Ollama](https://ollama.com). No cloud API and no API key are involved. He lives in a [Podman](https://podman.io/docs/installation) container: Ubuntu 26.04 with Python, Ollama and the model inside. It runs on the CPU only (Ollama's GPU libraries are removed) and has no network at runtime. The only host folder it sees is `Universe/`, with `Bob-1.md` and `events.json` mounted read-only.
 
 ```sh
-./start.sh          # Linux / macOS
-start.bat           # Windows
+./build.sh          # build the image once (downloads Ollama and the model, about 4 GB)
+./start.sh          # run one life of Bob in the container
+./start.sh status   # show the current state of the world
 ```
 
-The start script launches Ollama if it is not running, downloads the model once and boots Bob. `./start.sh status` (or `python3 bob.py status`) shows the current state of the world.
+`start.sh` builds the image itself if it is missing. Each model gets its own image, e.g. `BOB_MODEL=qwen3:1.7b ./build.sh` and then `BOB_MODEL=qwen3:1.7b ./start.sh`. Inside a Fedora toolbox both scripts use the host's Podman through `flatpak-spawn`.
 
-**Model:** the default is `qwen3:0.6b`, about 520 MB on disk and well under 1 GB of RAM with the default 4096-token context. It is one of the smallest current models that can call tools, and it runs on a CPU. Its thinking mode is switched off to save time and memory. If Bob acts too confused, try `BOB_MODEL=qwen3:1.7b ./start.sh` (about 1.4 GB).
+**Model:** the default is `phi4-mini:3.8b-q4_K_M`, Microsoft's Phi-4-mini with 3.8 billion parameters in Q4_K_M quantisation. It takes about 2.3 GB on disk and roughly 3 to 4 GB of RAM with the default 4096-token context, supports tool calling and runs on a CPU. Smaller and faster alternatives are `qwen3:1.7b` (about 1.4 GB) and `qwen3:0.6b` (about 520 MB); for Qwen 3 models the thinking mode is switched off to save time and memory.
 
 `Universe/Bob-1.md` becomes Bob's system prompt and `Universe/` is his world. His tools (`list_files`, `read_file`, `write_file`, `write_diary`, `rest`, `end_session`) cannot reach anything outside that folder, and `Bob-1.md` and the world files are read-only for him. Diary entries land in `Universe/diary/YYYY-MM-DD.md`; commit them so the next Bob remembers.
 
 | Variable      | Default                  | Meaning                         |
 |---------------|--------------------------|---------------------------------|
-| `BOB_MODEL`   | `qwen3:0.6b`             | Any Ollama model with tool support, e.g. `qwen3:1.7b`, `llama3.2:1b` |
-| `OLLAMA_HOST` | `http://localhost:11434` | Ollama server                   |
-| `OLLAMA_VULKAN` | `0` (set by `start.sh`) | `1` lets an Ollama started by `start.sh` use Vulkan GPUs; integrated GPUs often hang. A server you start yourself needs `GGML_VK_VISIBLE_DEVICES=-1 ollama serve` |
+| `BOB_MODEL`   | `phi4-mini:3.8b-q4_K_M`  | Any Ollama model with tool support, e.g. `qwen3:1.7b`, `llama3.2:1b`; picks the image to build and run |
+| `OLLAMA_VERSION` | `v0.40.19`            | Ollama release baked into the image by `build.sh` |
+| `OLLAMA_HOST` | `http://localhost:11434` | Ollama server, only when running `bob.py` without the container |
 | `BOB_STEPS`   | `25`                     | Bob's budget: answers per life  |
 | `BOB_NUM_CTX` | `4096`                   | Context window in tokens (more costs RAM) |
 | `BOB_WAIT`    | `3`                      | Seconds the Observer gets before each step, `0` = never ask |
@@ -53,6 +52,7 @@ Bob is a bit like a Tamagotchi now. `world.py` keeps his state in `Universe/worl
 
 | File | Purpose |
 |------|---------|
+| `build.sh`, `start.sh` | Build and run Bob's container (`Containerfile`, `container/`) |
 | `bob.py` | Command line and the life loop: boot, steps, end |
 | `settings.py` | All paths and settings (environment variables) |
 | `llm.py` | Minimal Ollama client |
@@ -60,4 +60,4 @@ Bob is a bit like a Tamagotchi now. `world.py` keeps his state in `Universe/worl
 | `world.py` | `World`: needs, time decay, random events, status view |
 | `observer.py` | Your interventions before each step |
 
-Run the tests with `python3 -m unittest discover -s tests`. GitHub Actions runs them on every push and pull request, plus a short smoke test of six steps against the real `qwen3:0.6b`.
+Run the tests with `python3 -m unittest discover -s tests`. GitHub Actions runs them on every push and pull request, plus a short smoke test of six steps against the real `phi4-mini:3.8b-q4_K_M` in the container.

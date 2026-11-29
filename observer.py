@@ -14,7 +14,7 @@ Commands:
 
 from __future__ import annotations
 
-import os
+import select
 import sys
 from dataclasses import dataclass, field
 
@@ -61,19 +61,6 @@ def apply_command(cmd: str, world: World) -> tuple[Action, str]:
 
 def _read_line(timeout: float) -> str | None:
     """A line typed within the timeout, or None if nothing was typed."""
-    if os.name == "nt":
-        import msvcrt
-        import time
-
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if msvcrt.kbhit():
-                return input()  # someone is typing: wait for Enter
-            time.sleep(0.05)
-        return None
-
-    import select
-
     if not select.select([sys.stdin], [], [], timeout)[0]:
         return None
     return sys.stdin.readline() or None

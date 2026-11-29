@@ -2,7 +2,7 @@
 
 Every setting can be overridden with an environment variable:
 
-    BOB_MODEL      Ollama model                      (default: qwen3:0.6b)
+    BOB_MODEL      Ollama model                      (default: phi4-mini:3.8b-q4_K_M)
     OLLAMA_HOST    Ollama server address             (default: http://localhost:11434)
     BOB_STEPS      Step budget for one life          (default: 25)
     BOB_NUM_CTX    Context window in tokens          (default: 4096)
@@ -24,8 +24,8 @@ EVENTS_FILE = UNIVERSE / "world" / "events.json"
 # Files Bob may read but never change: the Observer's letter and the laws of his world.
 PROTECTED = {BOOT_PROMPT, STATE_FILE, EVENTS_FILE}
 
-# qwen3:0.6b: about 520 MB on disk, runs on a CPU, supports tool calling.
-MODEL = os.environ.get("BOB_MODEL", "qwen3:0.6b")
+# phi4-mini:3.8b-q4_K_M: Phi-4-mini 3.8B, Q4_K_M quantised, about 2.3 GB on disk, runs on a CPU, supports tool calling.
+MODEL = os.environ.get("BOB_MODEL", "phi4-mini:3.8b-q4_K_M")
 HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 if not HOST.startswith("http"):
     HOST = "http://" + HOST
