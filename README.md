@@ -22,7 +22,7 @@ The start script launches Ollama if it is not running, downloads the model once 
 |---------------|--------------------------|---------------------------------|
 | `BOB_MODEL`   | `qwen3:0.6b`             | Any Ollama model with tool support, e.g. `qwen3:1.7b`, `llama3.2:1b` |
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama server                   |
-| `OLLAMA_VULKAN` | `0` (set by `start.sh`) | `1` lets an Ollama started by `start.sh` use Vulkan GPUs; integrated GPUs often hang. A server you start yourself needs `OLLAMA_VULKAN=0 ollama serve` |
+| `OLLAMA_VULKAN` | `0` (set by `start.sh`) | `1` lets an Ollama started by `start.sh` use Vulkan GPUs; integrated GPUs often hang. A server you start yourself needs `GGML_VK_VISIBLE_DEVICES=-1 ollama serve` |
 | `BOB_STEPS`   | `25`                     | Bob's budget: answers per life  |
 | `BOB_NUM_CTX` | `4096`                   | Context window in tokens (more costs RAM) |
 | `BOB_WAIT`    | `3`                      | Seconds the Observer gets before each step, `0` = never ask |

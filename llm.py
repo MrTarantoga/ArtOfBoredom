@@ -59,7 +59,7 @@ def chat(messages: list[dict], tools: list[dict], temperature: float) -> dict:
         except ValueError:
             pass
         hint = ("\nSee the Ollama server log. On an integrated GPU, restart the server "
-                "on the CPU with: OLLAMA_VULKAN=0 ollama serve") if exc.code >= 500 else ""
+                "on the CPU with: GGML_VK_VISIBLE_DEVICES=-1 ollama serve") if exc.code >= 500 else ""
         sys.exit(f"Ollama failed with HTTP {exc.code}: {detail or exc.reason}{hint}")
     message.pop("thinking", None)  # thoughts are not fed back, that saves context
     return message
