@@ -19,7 +19,9 @@ command -v ollama >/dev/null || { echo "Ollama is missing. Install it from https
 
 if ! ollama list >/dev/null 2>&1; then
   echo "Starting Ollama in the background (log: ${TMPDIR:-/tmp}/bob-ollama.log) ..."
-  nohup ollama serve >"${TMPDIR:-/tmp}/bob-ollama.log" 2>&1 &
+  # Vulkan (integrated GPUs such as Intel Iris Xe) often hangs or fails; CUDA/ROCm are unaffected.
+  # Set OLLAMA_VULKAN=1 to try it anyway.
+  OLLAMA_VULKAN="${OLLAMA_VULKAN:-0}" nohup ollama serve >"${TMPDIR:-/tmp}/bob-ollama.log" 2>&1 &
   for _ in $(seq 1 30); do
     ollama list >/dev/null 2>&1 && break
     sleep 1

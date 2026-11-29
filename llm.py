@@ -50,6 +50,16 @@ def chat(messages: list[dict], tools: list[dict], temperature: float) -> dict:
     }
     if settings.THINK or settings.MODEL.startswith("qwen3"):
         payload["think"] = settings.THINK
-    message = _request("/api/chat", payload)["message"]
+    try:
+        message = _request("/api/chat", payload)["message"]
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode(errors="replace").strip()
+        try:
+            detail = json.loads(detail).get("error", detail)
+        except ValueError:
+            pass
+        hint = ("\nSee the Ollama server log. On an integrated GPU, restart the server "
+                "on the CPU with: OLLAMA_VULKAN=0 ollama serve") if exc.code >= 500 else ""
+        sys.exit(f"Ollama failed with HTTP {exc.code}: {detail or exc.reason}{hint}")
     message.pop("thinking", None)  # thoughts are not fed back, that saves context
     return message
