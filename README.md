@@ -18,3 +18,15 @@ python3 bob.py
 | `OLLAMA_HOST` | `http://localhost:11434` | Ollama server                   |
 | `BOB_STEPS`   | `25`                     | Bob's budget: answers per life  |
 | `BOB_NUM_CTX` | `8192`                   | Context window in tokens        |
+| `BOB_SEED`    | random                   | Seed for the world's dice, for reproducible lives |
+
+## Bob's needs and the world's moods
+
+Bob is a bit like a Tamagotchi now. `world.py` keeps his state in `Universe/world/state.json` (created on first boot):
+
+- **Needs** from 0 to 100: `energy`, `boredom`, `loneliness`, `curiosity`. They drift while Bob does not exist: per hour offline he regains 4 energy and gains 3 boredom, 2 loneliness and 1 curiosity (capped at two weeks).
+- **His actions feed back**: every step costs 2 energy, writing files fights boredom, the diary eases loneliness, the new `rest` tool restores energy but is boring, doing nothing makes it worse. At 0 energy Bob collapses and the life ends early.
+- **Random events** come from `Universe/world/events.json`: 1 to 3 at boot (more after a long absence) and a 12 % chance per step during a session. Each event has a `phase` (`boot`, `session`, `any`), a `weight`, optional `requires` ranges and a `weight_by` need that makes it likelier, plus `effects` on his needs. Add your own events there.
+- Bob sees his mood and needs at boot and every few steps. He can read the state and the catalog but cannot change them.
+
+Run the tests with `python3 -m unittest discover -s tests`.
