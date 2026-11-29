@@ -25,6 +25,9 @@ SCRIPT = [
      "tool_calls": [{"function": {"name": "write_file",
                                   "arguments": {"path": "ideas/first.md", "content": "An idea."}}}]},
     {"role": "assistant", "content": "", "tool_calls": [{"function": {"name": "rest", "arguments": {}}}]},
+    # Phi-4-mini style: the call is plain JSON text, no tool_calls
+    {"role": "assistant",
+     "content": '[{"name": "write_file", "arguments": {"path": "ideas/text.md", "content": "Written as text."}}]'},
     {"role": "assistant", "content": "",
      "tool_calls": [{"function": {"name": "write_diary", "arguments": {"entry": "I woke up."}}}]},
     {"role": "assistant", "content": "Goodbye.",
@@ -32,8 +35,10 @@ SCRIPT = [
 ]
 
 
-def serve(model: str = "phi4-mini:3.8b-q4_K_M") -> tuple[http.server.HTTPServer, list[dict]]:
-    """Start the fake server on a free port in a thread. Returns server and request log."""
+def serve(model: str = "phi4-mini:3.8b-q4_K_M", on_request=None) -> tuple[http.server.HTTPServer, list[dict]]:
+    """Start the fake server on a free port in a thread. Returns server and request log.
+
+    on_request(n) runs before the n-th chat request (1-based) is answered."""
     requests: list[dict] = []
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -54,6 +59,8 @@ def serve(model: str = "phi4-mini:3.8b-q4_K_M") -> tuple[http.server.HTTPServer,
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append(body)
+            if on_request:
+                on_request(len(requests))
             self._send({"message": SCRIPT[(len(requests) - 1) % len(SCRIPT)]})
 
     server = http.server.HTTPServer(("127.0.0.1", 0), Handler)

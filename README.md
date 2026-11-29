@@ -3,7 +3,7 @@
 Let’s jump down into the rabbit hole and see what we can pull out from the depths :)
 ## Waking Bob up
 
-Bob runs exclusively on a small local model via [Ollama](https://ollama.com). No cloud API and no API key are involved. He lives in a [Podman](https://podman.io/docs/installation) container: Ubuntu 26.04 with Python, Ollama and the model inside. It runs on the CPU only (Ollama's GPU libraries are removed) and has no network at runtime. The only host folder it sees is `Universe/`, with `Bob-1.md` and `events.json` mounted read-only.
+Bob runs exclusively on a small local model via [Ollama](https://ollama.com). No cloud API and no API key are involved. He lives in a [Podman](https://podman.io/docs/installation) container: Ubuntu 26.04 with Python, Ollama and the model inside. It runs on the CPU only (Ollama's GPU libraries are removed) and has no network at runtime. The repository is mounted read-only at `/app`, so Bob runs the code of your checkout without a rebuild. Only `Universe/` is writable, with `Bob-1.md` and `events.json` read-only.
 
 ```sh
 ./build.sh          # build the image once (downloads Ollama and the model, about 4 GB)
@@ -13,7 +13,7 @@ Bob runs exclusively on a small local model via [Ollama](https://ollama.com). No
 
 `start.sh` builds the image itself if it is missing. Each model gets its own image, e.g. `BOB_MODEL=qwen3:1.7b ./build.sh` and then `BOB_MODEL=qwen3:1.7b ./start.sh`. Inside a Fedora toolbox both scripts use the host's Podman through `flatpak-spawn`.
 
-**Model:** the default is `phi4-mini:3.8b-q4_K_M`, Microsoft's Phi-4-mini with 3.8 billion parameters in Q4_K_M quantisation. It takes about 2.3 GB on disk and roughly 3 to 4 GB of RAM with the default 4096-token context, supports tool calling and runs on a CPU. Smaller and faster alternatives are `qwen3:1.7b` (about 1.4 GB) and `qwen3:0.6b` (about 520 MB); for Qwen 3 models the thinking mode is switched off to save time and memory.
+**Model:** the default is `phi4-mini:3.8b-q4_K_M`, Microsoft's Phi-4-mini with 3.8 billion parameters in Q4_K_M quantisation. It takes about 2.3 GB on disk and roughly 3 to 4 GB of RAM with the default 4096-token context, supports tool calling and runs on a CPU. Smaller and faster alternatives are `qwen3:1.7b` (about 1.4 GB) and `qwen3:0.6b` (about 520 MB); for Qwen 3 models the thinking mode is switched off to save time and memory. Phi-4-mini writes its tool calls as JSON text instead of real tool calls, so for it Bob's system prompt gets a short example of the format and `llm.py` turns such text into tool calls.
 
 `Universe/Bob-1.md` becomes Bob's system prompt and `Universe/` is his world. His tools (`list_files`, `read_file`, `write_file`, `write_diary`, `rest`, `end_session`) cannot reach anything outside that folder, and `Bob-1.md` and the world files are read-only for him. Diary entries land in `Universe/diary/YYYY-MM-DD.md`; commit them so the next Bob remembers.
 
@@ -36,6 +36,8 @@ Before every step Bob's needs are shown and you get 3 seconds. Without input the
 - **A number or event id** (typed right away or in the menu) triggers it: catastrophes like `power_outage` or `solar_storm`, problems like `overheating` or `visitor`, or mood changes like `mood_melancholy`, `mood_euphoria`, `mood_paranoia` and `mood_serenity`. Mood changes also change how the model thinks (its sampling temperature), not just what Bob is told. Any other event id from `events.json` works as well.
 - **`! <text>`** lets Bob experience a situation you describe yourself.
 - **`s`** shows the full state, **`q`** ends this life.
+
+You can also drop files into `Universe/` (or change or delete them) while Bob runs, for example a letter in `Universe/world/`. Before his next step Bob is told what changed that he did not do himself.
 
 Interventions live in `Universe/world/events.json` with `"phase": "observer"`, so you can add your own (optionally with `"llm": {"temperature": 1.2}`).
 

@@ -76,6 +76,22 @@ def _show(path: Path) -> str:
     return str(path.relative_to(settings.UNIVERSE.resolve())) + ("/" if path.is_dir() else "")
 
 
+def snapshot() -> dict[str, tuple[int, int]]:
+    """Every file of the world with its modification time and size (not the world's state)."""
+    root = settings.UNIVERSE.resolve()
+    return {_show(p): (p.stat().st_mtime_ns, p.stat().st_size)
+            for p in sorted(root.rglob("*")) if p.is_file() and p != settings.STATE_FILE.resolve()}
+
+
+def changes(before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]) -> str:
+    """Describe what changed between two snapshots, or "" if nothing did."""
+    parts = [f"new: {', '.join(k for k in after if k not in before)}",
+             f"changed: {', '.join(k for k in after if k in before and after[k] != before[k])}",
+             f"gone: {', '.join(k for k in before if k not in after)}"]
+    parts = [p for p in parts if not p.endswith(": ")]
+    return "; ".join(parts)
+
+
 # --------------------------------------------------------------------------
 
 @tool(effects={"boredom": -1, "curiosity": 1},

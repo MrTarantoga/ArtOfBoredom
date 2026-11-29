@@ -4,3 +4,4 @@ Universe
 tests
 __pycache__
 *.md
+*.py

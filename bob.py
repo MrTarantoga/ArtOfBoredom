@@ -57,17 +57,27 @@ def say(prefix: str, text: str) -> None:
 def live(world: World, messages: list[dict]) -> str:
     """Run one life step by step. Returns how it ended."""
     notes: list[str] = []  # what the world tells Bob before his next step
+    seen = tools.snapshot()  # his world as Bob last left it
+    external: list[str] = []  # changes Bob did not make, told before his next step
     for step in range(1, settings.STEPS + 1):
         print(f"[{step}/{settings.STEPS}] {world.describe()}", flush=True)
         action = observer.intervene(world, settings.WAIT)
         if action.end:
             return "The Observer ended this life."
         notes += action.notes
+        external.append(tools.changes(seen, tools.snapshot()))  # e.g. files the Observer dropped in
+        changed = "; ".join(c for c in external if c)
+        external = []
+        if changed:
+            say("  * World:", f"Something changed that Bob did not do ({changed}).")
+            notes.append(f"Something changed in your world that you did not do ({changed}). Have a look.")
+        seen = tools.snapshot()
         if notes:
             messages.append({"role": "user", "content": "[World] " + " ".join(notes)})
             notes = []
 
         reply = llm.chat(messages, tools.specs(), world.temperature)
+        external.append(tools.changes(seen, tools.snapshot()))  # changed while Bob was thinking
         messages.append(reply)
         say("Bob:", reply.get("content", ""))
         world.apply(STEP_EFFECTS)
@@ -84,6 +94,7 @@ def live(world: World, messages: list[dict]) -> str:
             if name == "end_session":
                 return "Bob ended the session."
             world.apply(tools.TOOLS.get(name, {}).get("effects", {}))
+        seen = tools.snapshot()
 
         happening = world.session_event()
         if happening:

@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 import fake_ollama  # noqa: E402
+import llm  # noqa: E402
 import observer  # noqa: E402
 import tools  # noqa: E402
 import world  # noqa: E402
@@ -50,6 +51,7 @@ class EndToEndTest(unittest.TestCase):
         uni = self.tmp / "Universe"
         self.assertEqual((uni / "Bob-1.md").read_text(), original, "protected file was changed")
         self.assertEqual((uni / "ideas" / "first.md").read_text(), "An idea.")
+        self.assertEqual((uni / "ideas" / "text.md").read_text(), "Written as text.")
         self.assertTrue(any("I woke up." in p.read_text() for p in (uni / "diary").glob("*.md")))
         self.assertFalse((self.tmp / "README.md").exists())
 
@@ -59,6 +61,7 @@ class EndToEndTest(unittest.TestCase):
         body = self.requests[0]
         self.assertEqual(body["model"], "phi4-mini:3.8b-q4_K_M")
         self.assertNotIn("think", body)  # only Qwen 3 models get think=false
+        self.assertIn("How to use your tools", body["messages"][0]["content"])  # Phi gets the hint
         self.assertEqual(body["messages"][0]["role"], "system")
         self.assertIn("life", body["messages"][1]["content"])
         self.assertEqual({t["function"]["name"] for t in body["tools"]},
@@ -73,6 +76,21 @@ class EndToEndTest(unittest.TestCase):
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertIn("Lives so far: 2", status.stdout)
         self.assertIn("energy", status.stdout)
+
+    def test_files_dropped_by_the_observer_are_noticed(self):
+        def drop(n):
+            if n == 2:  # while Bob thinks about his second step
+                (self.tmp / "Universe" / "gift.md").write_text("For Bob.")
+        self.server.shutdown()
+        self.server.server_close()
+        self.server, self.requests = fake_ollama.serve(on_request=drop)
+        self.env["OLLAMA_HOST"] = f"127.0.0.1:{self.server.server_port}"
+        result = self.run_bob()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        notes = [m["content"] for body in self.requests for m in body["messages"] if m["role"] == "user"]
+        self.assertTrue(any("new: gift.md" in n for n in notes), notes)
+        self.assertFalse(any("ideas/first.md" in n and "did not do" in n for n in notes),
+                         "Bob's own writes must not be reported")
 
     def test_missing_ollama_gives_clear_error(self):
         self.env["OLLAMA_HOST"] = "127.0.0.1:9"
@@ -132,6 +150,32 @@ class ToolsTest(unittest.TestCase):
         self.assertIn("not valid JSON", tools.call("read_file", "{oops"))
         self.assertIn("Wrong arguments", tools.call("read_file", {"nope": 1}))
         self.assertIn("outside your world", tools.call("read_file", {"path": "../README.md"}))
+
+
+class TextCallTest(unittest.TestCase):
+    NAMES = {"write_diary", "list_files", "rest", "read_file"}
+
+    def test_json_text_becomes_calls(self):
+        calls, text = llm.parse_text_calls(
+            'Let me see. ```json\n[{"name": "rest", "arguments": {}}, '
+            '{"name": "read_file", "arguments": {"path": "Bob-1.md"}}]\n```', self.NAMES)
+        self.assertEqual([c["function"]["name"] for c in calls], ["rest", "read_file"])
+        self.assertEqual(calls[1]["function"]["arguments"], {"path": "Bob-1.md"})
+        self.assertEqual(text, "Let me see.")
+
+    def test_repeated_definitions_and_prose_are_not_calls(self):
+        echo = '[{"name": "write_diary", "function": {"description": "Append", "parameters": {}}}]'
+        self.assertEqual(llm.parse_text_calls(echo, self.NAMES), ([], echo))
+        prose = 'I like {curly} things and [lists] and {"name": "fly", "arguments": {}}.'
+        self.assertEqual(llm.parse_text_calls(prose, self.NAMES), ([], prose))
+
+
+class ChangesTest(unittest.TestCase):
+    def test_changes_lists_new_changed_and_gone(self):
+        before = {"a.md": (1, 1), "b.md": (1, 1), "c.md": (1, 1)}
+        after = {"a.md": (1, 1), "b.md": (2, 5), "d.md": (1, 1)}
+        self.assertEqual(tools.changes(before, after), "new: d.md; changed: b.md; gone: c.md")
+        self.assertEqual(tools.changes(before, before), "")
 
 
 if __name__ == "__main__":

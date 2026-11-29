@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -10,6 +11,17 @@ import urllib.request
 import settings
 
 KEEP_MESSAGES = 16  # recent messages kept besides the system prompt and the boot message
+
+# Phi-4-mini writes its tool calls as JSON text: Ollama drops the <|tool_call|> special
+# token, so it never recognises them. These models get an example of the format, and
+# parse_text_calls() turns such text into real tool calls.
+TEXT_CALL_MODELS = ("phi4-mini",)
+TOOL_FORMAT_HINT = (
+    "\n\n# How to use your tools\n"
+    "To use a tool, answer with a JSON list of calls and nothing else, for example:\n"
+    '[{"name": "write_diary", "arguments": {"entry": "I woke up for the first time."}}]\n'
+    "Use the real name and arguments of the tool you want. Never repeat the tool definitions."
+)
 
 
 def _request(path: str, payload: dict | None = None, timeout: float = 900) -> dict:
@@ -40,10 +52,46 @@ def trim(messages: list[dict]) -> list[dict]:
     return head + tail
 
 
+def parse_text_calls(content: str, names: set[str]) -> tuple[list[dict], str]:
+    """Find tool calls written as JSON in the text, like [{"name": ..., "arguments": {...}}].
+
+    Returns the calls and the text that is left. Tool definitions the model merely
+    repeats (they have no "arguments") are not calls.
+    """
+    decoder, calls, rest, i = json.JSONDecoder(), [], [], 0
+    while i < len(content):
+        if content[i] not in "[{":
+            rest.append(content[i])
+            i += 1
+            continue
+        try:
+            value, end = decoder.raw_decode(content, i)
+        except ValueError:
+            rest.append(content[i])
+            i += 1
+            continue
+        items = value if isinstance(value, list) else [value]
+        found = [{"function": {"name": item["name"], "arguments": item["arguments"]}}
+                 for item in items
+                 if isinstance(item, dict) and item.get("name") in names and "arguments" in item]
+        if found:
+            calls += found
+        else:
+            rest.append(content[i:end])
+        i = end
+    text = re.sub(r"```(?:json)?|<\|/?tool_call\|>", "", "".join(rest)) if calls else "".join(rest)
+    return calls, text.strip()
+
+
 def chat(messages: list[dict], tools: list[dict], temperature: float) -> dict:
+    messages = trim(messages)
+    text_calls = settings.MODEL.startswith(TEXT_CALL_MODELS)
+    if text_calls and messages and messages[0]["role"] == "system":
+        messages = [{**messages[0], "content": messages[0]["content"] + TOOL_FORMAT_HINT},
+                    *messages[1:]]
     payload = {
         "model": settings.MODEL,
-        "messages": trim(messages),
+        "messages": messages,
         "tools": tools,
         "stream": False,
         "options": {"num_ctx": settings.NUM_CTX, "temperature": temperature},
@@ -62,4 +110,9 @@ def chat(messages: list[dict], tools: list[dict], temperature: float) -> dict:
                 "on the CPU with: GGML_VK_VISIBLE_DEVICES=-1 ollama serve") if exc.code >= 500 else ""
         sys.exit(f"Ollama failed with HTTP {exc.code}: {detail or exc.reason}{hint}")
     message.pop("thinking", None)  # thoughts are not fed back, that saves context
+    if not message.get("tool_calls") and message.get("content"):
+        names = {t["function"]["name"] for t in tools}
+        calls, text = parse_text_calls(message["content"], names)
+        if calls:
+            message["tool_calls"], message["content"] = calls, text
     return message

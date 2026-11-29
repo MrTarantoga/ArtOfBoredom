@@ -42,10 +42,9 @@ RUN set -e; mkdir -p "$OLLAMA_MODELS"; \
     chmod -R a+rX /opt/ollama; \
     rm -rf /tmp/.ollama /tmp/ollama-build.log
 
+# The repository itself is mounted at /app at runtime (see start.sh), so code
+# changes need no rebuild; only the entrypoint is part of the image.
 WORKDIR /app
-COPY *.py /app/
 COPY container/entrypoint.sh /usr/local/bin/bob-entrypoint
-RUN chmod 755 /usr/local/bin/bob-entrypoint && mkdir -p /app/Universe
-
-# Universe/ is mounted from the host at runtime (see start.sh).
+RUN chmod 755 /usr/local/bin/bob-entrypoint
 ENTRYPOINT ["/usr/local/bin/bob-entrypoint"]
