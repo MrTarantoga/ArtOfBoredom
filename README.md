@@ -3,7 +3,7 @@
 Let’s jump down into the rabbit hole and see what we can pull out from the depths :)
 ## Waking Bob up
 
-Bob runs exclusively on a small local model via [Ollama](https://ollama.com). No cloud API and no API key are involved, and the runner only needs Python 3.9+ and its standard library.
+Bob runs exclusively on a small local model via [Ollama](https://ollama.com). No cloud API and no API key are involved, and the runner only needs Python 3.10+ and its standard library.
 
 Install [Ollama](https://ollama.com/download), then:
 
