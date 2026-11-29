@@ -16,14 +16,16 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 import fake_ollama  # noqa: E402
 import observer  # noqa: E402
+import tools  # noqa: E402
 import world  # noqa: E402
+from world import World  # noqa: E402
 
 
 class EndToEndTest(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
-        for name in ("bob.py", "world.py", "observer.py"):
-            shutil.copy(ROOT / name, self.tmp / name)
+        for path in ROOT.glob("*.py"):
+            shutil.copy(path, self.tmp / path.name)
         shutil.copytree(ROOT / "Universe", self.tmp / "Universe",
                         ignore=shutil.ignore_patterns("diary", "state.json"))
         self.server, self.requests = fake_ollama.serve()
@@ -81,41 +83,55 @@ class EndToEndTest(unittest.TestCase):
 
 class ObserverTest(unittest.TestCase):
     def setUp(self):
-        self.events = world.load_events(ROOT / "Universe" / "world" / "events.json")
-        self.state = world.new_state(world.dt.datetime(2026, 1, 1))
-        self.llm = {"temperature": 0.7}
+        self.world = World(events=world.load_events(ROOT / "Universe" / "world" / "events.json"))
+
+    def run_cmd(self, cmd):
+        return observer.apply_command(cmd, self.world)
 
     def test_menu_lists_interventions(self):
-        text = observer.menu(self.events)
+        text = observer.menu(self.world)
         self.assertIn("power_outage", text)
         self.assertIn("mood_euphoria", text)
 
     def test_trigger_by_number_changes_needs(self):
-        pool = observer.interventions(self.events)
-        idx = next(i for i, e in enumerate(pool, 1) if e["id"] == "power_outage")
-        action, feedback = observer.apply_command(str(idx), self.events, self.state, self.llm)
-        self.assertEqual(self.state["needs"]["energy"], 40)
+        idx = next(i for i, e in enumerate(self.world.interventions(), 1) if e["id"] == "power_outage")
+        action, feedback = self.run_cmd(str(idx))
+        self.assertEqual(self.world.needs["energy"], 40)
         self.assertIn("CATASTROPHE", action.notes[0])
         self.assertIn("power_outage", feedback)
 
-    def test_mood_changes_llm(self):
-        observer.apply_command("mood_euphoria", self.events, self.state, self.llm)
-        self.assertEqual(self.llm["temperature"], 1.1)
+    def test_mood_changes_temperature(self):
+        self.run_cmd("mood_euphoria")
+        self.assertEqual(self.world.temperature, 1.1)
 
     def test_free_text_and_quit(self):
-        action, _ = observer.apply_command("! It starts to rain inside the machine.",
-                                           self.events, self.state, self.llm)
+        action, _ = self.run_cmd("! It starts to rain inside the machine.")
         self.assertEqual(action.notes, ["It starts to rain inside the machine."])
-        self.assertTrue(observer.apply_command("q", self.events, self.state, self.llm)[0].end)
+        self.assertTrue(self.run_cmd("q")[0].end)
 
     def test_unknown_and_empty(self):
-        action, feedback = observer.apply_command("nonsense", self.events, self.state, self.llm)
+        action, feedback = self.run_cmd("nonsense")
         self.assertEqual(action.notes, [])
         self.assertIn("Unknown", feedback)
-        self.assertEqual(observer.apply_command("", self.events, self.state, self.llm)[0].notes, [])
+        self.assertEqual(self.run_cmd("")[0].notes, [])
 
     def test_no_tty_never_blocks(self):
-        self.assertEqual(observer.intervene(0, self.events, self.state, self.llm).notes, [])
+        self.assertEqual(observer.intervene(self.world, 0).notes, [])
+
+
+class ToolsTest(unittest.TestCase):
+    def test_specs_come_from_signatures(self):
+        spec = {s["function"]["name"]: s["function"] for s in tools.specs()}
+        self.assertEqual(spec["read_file"]["parameters"]["required"], ["path"])
+        self.assertEqual(spec["list_files"]["parameters"]["required"], [])
+        self.assertEqual(spec["write_file"]["parameters"]["required"], ["path", "content"])
+        self.assertTrue(spec["rest"]["description"].startswith("Rest"))
+
+    def test_bad_calls_return_text(self):
+        self.assertIn("Unknown tool", tools.call("fly", {}))
+        self.assertIn("not valid JSON", tools.call("read_file", "{oops"))
+        self.assertIn("Wrong arguments", tools.call("read_file", {"nope": 1}))
+        self.assertIn("outside your world", tools.call("read_file", {"path": "../README.md"}))
 
 
 if __name__ == "__main__":

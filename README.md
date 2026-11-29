@@ -48,4 +48,15 @@ Bob is a bit like a Tamagotchi now. `world.py` keeps his state in `Universe/worl
 - **Random events** come from `Universe/world/events.json`: 1 to 3 at boot (more after a long absence) and a 12 % chance per step during a session. Each event has a `phase` (`boot`, `session`, `any`, or `observer` for manual interventions), a `weight`, optional `requires` ranges and a `weight_by` need that makes it likelier, plus `effects` on his needs. Add your own events there.
 - Bob sees his mood and needs at boot and every few steps. He can read the state and the catalog but cannot change them.
 
+## Code layout
+
+| File | Purpose |
+|------|---------|
+| `bob.py` | Command line and the life loop: boot, steps, end |
+| `settings.py` | All paths and settings (environment variables) |
+| `llm.py` | Minimal Ollama client |
+| `tools.py` | Bob's tools; each `@tool` defines its description, parameters and effect on his needs |
+| `world.py` | `World`: needs, time decay, random events, status view |
+| `observer.py` | Your interventions before each step |
+
 Run the tests with `python3 -m unittest discover -s tests`. GitHub Actions runs them on every push and pull request, plus a short smoke test of six steps against the real `qwen3:0.6b`.
