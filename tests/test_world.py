@@ -52,7 +52,8 @@ class EventTest(unittest.TestCase):
         ids = [e["id"] for e in self.events]
         self.assertEqual(len(ids), len(set(ids)))
         for e in self.events:
-            self.assertIn(e.get("phase", "any"), ("boot", "session", "any"))
+            self.assertIn(e.get("phase", "any"), ("boot", "session", "any", "observer"))
+            self.assertTrue(set(e.get("llm", {})) <= {"temperature"}, e["id"])
             for need in list(e.get("effects", {})) + list(e.get("requires", {})):
                 self.assertIn(need, world.NEEDS, e["id"])
 

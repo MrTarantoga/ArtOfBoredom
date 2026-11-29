@@ -205,3 +205,36 @@ def maybe_session_event(events: list[dict], state: dict, now: dt.datetime,
         return None
     event = roll_event(events, state, "session", rng)
     return happen(event, state, now) if event else None
+
+
+# --------------------------------------------------------------------------
+# Status view
+# --------------------------------------------------------------------------
+
+def bar(value: int, width: int = 20) -> str:
+    filled = round(value / 100 * width)
+    return "#" * filled + "." * (width - filled)
+
+
+def status_report(state: dict, now: dt.datetime | None = None) -> str:
+    n = state["needs"]
+    lines = [
+        "=== Bob's world ===",
+        f"Lives so far: {state['lives']}   Mood: {mood(n)}",
+        f"Last seen:    {state['last_seen']}",
+    ]
+    if now is not None and state["lives"]:
+        hours = (now - dt.datetime.fromisoformat(state["last_seen"])).total_seconds() / 3600
+        preview = {k: clamp(n[k] + DECAY_PER_HOUR[k] * min(max(hours, 0), MAX_OFFLINE_HOURS))
+                   for k in NEEDS}
+        lines.append(f"Offline for:  {hours:.1f} h (needs at next boot shown in brackets)")
+    else:
+        preview = None
+    for k in NEEDS:
+        extra = f"  [{preview[k]:>3}]" if preview else ""
+        lines.append(f"  {k:<11} {bar(n[k])} {n[k]:>3}{extra}")
+    recent = state["history"][-8:]
+    if recent:
+        lines.append("Recent events:")
+        lines += [f"  {h['at']}  {h['event']}" for h in reversed(recent)]
+    return "\n".join(lines)

@@ -6,15 +6,21 @@ only the Python standard library. Bob-1.md is his system prompt, the
 Universe/ folder is his world, and every tool he gets is confined to it.
 
 Usage:
-    ollama pull qwen2.5:1.5b
-    python3 bob.py
+    ./start.sh                 start Ollama if needed, pull the model, run Bob
+    python3 bob.py             run one life of Bob
+    python3 bob.py status      show the current state of the world
+
+Before every step the Observer gets a few seconds to intervene (see
+observer.py). Without input the step simply runs.
 
 Settings (environment variables):
-    BOB_MODEL      Ollama model to use           (default: qwen2.5:1.5b)
-    OLLAMA_HOST    Ollama server address         (default: http://localhost:11434)
-    BOB_STEPS      Step budget for one session   (default: 25)
-    BOB_NUM_CTX    Context window in tokens      (default: 8192)
-    BOB_SEED       Seed for the world's dice     (default: random)
+    BOB_MODEL      Ollama model to use               (default: qwen3:0.6b)
+    OLLAMA_HOST    Ollama server address             (default: http://localhost:11434)
+    BOB_STEPS      Step budget for one life          (default: 25)
+    BOB_NUM_CTX    Context window in tokens          (default: 4096)
+    BOB_WAIT       Seconds to wait for the Observer  (default: 3, 0 = never ask)
+    BOB_SEED       Seed for the world's dice         (default: random)
+    BOB_THINK      "1" lets thinking models think    (default: off, saves time and memory)
 """
 
 from __future__ import annotations
@@ -28,6 +34,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import observer
 import world
 
 ROOT = Path(__file__).resolve().parent
@@ -38,18 +45,22 @@ WORLD_DIR = UNIVERSE / "world"
 STATE_FILE = WORLD_DIR / "state.json"
 EVENTS_FILE = WORLD_DIR / "events.json"
 
-MODEL = os.environ.get("BOB_MODEL", "qwen2.5:1.5b")
+# qwen3:0.6b: about 520 MB on disk, runs on CPU, supports tool calling.
+MODEL = os.environ.get("BOB_MODEL", "qwen3:0.6b")
 HOST = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 if not HOST.startswith("http"):
     HOST = "http://" + HOST
 STEPS = int(os.environ.get("BOB_STEPS", "25"))
-NUM_CTX = int(os.environ.get("BOB_NUM_CTX", "8192"))
+NUM_CTX = int(os.environ.get("BOB_NUM_CTX", "4096"))
+WAIT = float(os.environ.get("BOB_WAIT", "3"))
 SEED = os.environ.get("BOB_SEED")
+THINK = os.environ.get("BOB_THINK", "") == "1"
 
 # Files Bob may read but never overwrite: the Observer's letter and the
 # laws of his world (its state and its event catalog).
 PROTECTED = {BOOT_PROMPT.resolve(), STATE_FILE.resolve(), EVENTS_FILE.resolve()}
-MAX_READ = 6000  # characters per read, keeps small context windows alive
+MAX_READ = 3000      # characters per read, keeps small context windows alive
+KEEP_MESSAGES = 16   # recent messages kept besides system prompt and boot message
 
 
 # --------------------------------------------------------------------------
@@ -166,21 +177,26 @@ def call_tool(name: str, args) -> str:
 # Ollama
 # --------------------------------------------------------------------------
 
-def ollama_chat(messages: list[dict]) -> dict:
+def ollama_chat(messages: list[dict], llm: dict) -> dict:
+    options = {"num_ctx": NUM_CTX, "temperature": llm.get("temperature", 0.7)}
     payload = {
         "model": MODEL,
         "messages": messages,
         "tools": TOOL_SPECS,
         "stream": False,
-        "options": {"num_ctx": NUM_CTX},
+        "options": options,
     }
+    if THINK or MODEL.startswith("qwen3"):
+        payload["think"] = THINK
     req = urllib.request.Request(
         f"{HOST}/api/chat",
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(req, timeout=600) as resp:
-        return json.loads(resp.read())["message"]
+    with urllib.request.urlopen(req, timeout=900) as resp:
+        message = json.loads(resp.read())["message"]
+    message.pop("thinking", None)  # do not feed thoughts back, saves context
+    return message
 
 
 def check_ollama() -> None:
@@ -188,10 +204,21 @@ def check_ollama() -> None:
         with urllib.request.urlopen(f"{HOST}/api/tags", timeout=10) as resp:
             models = [m["name"] for m in json.loads(resp.read()).get("models", [])]
     except (urllib.error.URLError, OSError) as exc:
-        sys.exit(f"Ollama is not reachable at {HOST} ({exc}). Start it with 'ollama serve'.")
+        sys.exit(f"Ollama is not reachable at {HOST} ({exc}). Start it with 'ollama serve' or use ./start.sh.")
     base = MODEL if ":" in MODEL else MODEL + ":latest"
     if base not in models:
         sys.exit(f"Model '{MODEL}' is not installed. Run: ollama pull {MODEL}")
+
+
+def trim(messages: list[dict]) -> list[dict]:
+    """Keep system prompt, boot message and the most recent exchange."""
+    head, tail = messages[:2], messages[2:]
+    if len(tail) <= KEEP_MESSAGES:
+        return messages
+    tail = tail[-KEEP_MESSAGES:]
+    while tail and tail[0].get("role") == "tool":  # never start with an orphaned tool result
+        tail = tail[1:]
+    return head + tail
 
 
 # --------------------------------------------------------------------------
@@ -250,28 +277,42 @@ def run() -> None:
     print(f"Bob wakes up on {MODEL} ({HOST}), budget {STEPS} steps, life {state['lives']}.", flush=True)
     for h in happenings:
         print(f"  * {h}")
-    print(f"  {world.describe(state)}\n", flush=True)
+    print(flush=True)
 
     try:
         live(messages, state, events, rng)
     finally:
         state["last_seen"] = dt.datetime.now().isoformat(timespec="seconds")
         world.save_state(STATE_FILE, state)
-        print(f"\n{world.describe(state)}")
+        print()
+        print(world.status_report(state))
 
 
 def live(messages: list[dict], state: dict, events: list[dict], rng: random.Random) -> None:
+    llm = {"temperature": 0.7}
+    pending: list[str] = []  # world notes for Bob's next step
+
     for step in range(1, STEPS + 1):
-        reply = ollama_chat(messages)
+        print(f"[{step}/{STEPS}] {world.describe(state)}", flush=True)
+        action = observer.intervene(WAIT, events, state, llm)
+        if action.end:
+            print("The Observer ended this life.")
+            return
+        pending.extend(action.notes)
+        if pending:
+            messages.append({"role": "user", "content": "[World] " + " ".join(pending)})
+            pending = []
+
+        messages[:] = trim(messages)
+        reply = ollama_chat(messages, llm)
         messages.append(reply)
-        log(f"[{step}/{STEPS}] Bob:", reply.get("content", ""))
+        log("Bob:", reply.get("content", ""))
         world.apply_effects(state, world.STEP_EFFECT)
 
         calls = reply.get("tool_calls") or []
-        world_notes = []
         if not calls:
             world.apply_effects(state, world.ACTION_EFFECTS["idle"])
-            world_notes.append("Nothing happens. Use a tool to act.")
+            pending.append("Nothing happens. Use a tool to act.")
 
         for call in calls:
             fn = call.get("function", {})
@@ -287,7 +328,7 @@ def live(messages: list[dict], state: dict, events: list[dict], rng: random.Rand
         happening = world.maybe_session_event(events, state, dt.datetime.now(), rng)
         if happening:
             log("  * World:", happening)
-            world_notes.append(happening)
+            pending.append(happening)
 
         if state["needs"]["energy"] <= 0:
             print("Bob's energy is gone. Bob collapses, and this life ends.")
@@ -295,19 +336,25 @@ def live(messages: list[dict], state: dict, events: list[dict], rng: random.Rand
 
         left = STEPS - step
         if left == 3:
-            world_notes.append("Only 3 steps left. Write your diary now if you want to be remembered.")
-        if world_notes or step % 5 == 0:
-            note = " ".join(world_notes)
-            messages.append({
-                "role": "user",
-                "content": f"[World] {note} {left} steps left. {world.describe(state)}".replace("  ", " "),
-            })
+            pending.append("Only 3 steps left. Write your diary now if you want to be remembered.")
+        if pending or step % 5 == 0:
+            pending.append(f"{left} steps left. {world.describe(state)}")
 
     print("Budget used up. Bob ceases to exist until the next boot.")
 
 
-if __name__ == "__main__":
+def main(argv: list[str]) -> None:
+    if argv[:1] == ["status"]:
+        state = world.load_state(STATE_FILE, dt.datetime.now())
+        print(world.status_report(state, now=dt.datetime.now()))
+        return
+    if argv:
+        sys.exit("Usage: python3 bob.py [status]")
     try:
         run()
     except KeyboardInterrupt:
         print("\nThe Observer interrupted the session.")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

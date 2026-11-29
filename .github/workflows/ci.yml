@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Unit and end-to-end tests (fake Ollama)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest discover -s tests -v
+      - name: Start script syntax
+        run: bash -n start.sh
+
+  real-model:
+    name: Smoke test with the real model
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BOB_MODEL: qwen3:0.6b
+      BOB_STEPS: "6"
+      BOB_WAIT: "0"
+      BOB_SEED: "42"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Ollama
+        run: curl -fsSL https://ollama.com/install.sh | sh
+      - name: Run one life of Bob
+        run: ./start.sh
+      - name: Check the world was saved
+        run: |
+          python - <<'PY'
+          import json
+          state = json.load(open("Universe/world/state.json"))
+          assert state["lives"] == 1, state
+          print(json.dumps(state, indent=2))
+          PY
+          ./start.sh status
+          cat Universe/diary/*.md 2>/dev/null || echo "Bob wrote no diary entry this time."
